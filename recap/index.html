@@ -166,7 +166,11 @@
         save video</button>
       <button class="pill light" id="saveImg" type="button" style="border-color:#D9D3C9">save as image</button>
     </div>
+    <button class="pill dark" id="readyBtn" type="button" hidden>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+      save to my phone</button>
     <p class="status" id="status" role="status" aria-live="polite"></p>
+    <p class="tiny" style="margin:0;line-height:1.7">on iphone: in the menu that opens, tap <b>save video</b> (or <b>save image</b>) to put it in your photos. if it downloads instead, open the files app › downloads, tap the file, then share › save video.</p>
     <p class="tiny" style="margin:0;line-height:1.7">reading this inside instagram? open the page in safari or chrome to save your video. tag @ruang_org if you post it. we'd love to hold it with you.</p>
   </div>
   <div class="player">
@@ -486,11 +490,14 @@
     }
     var file;
     try { file = new File([blob], name, { type: blob.type }); } catch (e) { file = null; }
-    var mobile = /iphone|ipad|android/i.test(navigator.userAgent);
+    var mobile = /iphone|ipad|ipod|android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     if (mobile && file && navigator.canShare && navigator.canShare({ files:[file] })){
-      navigator.share({ files:[file] }).catch(function(){});
+      navigator.share({ files:[file] }).catch(function(e){ if (!e || e.name !== 'AbortError') plainDownload(blob, name); });
       return;
     }
+    plainDownload(blob, name);
+  }
+  function plainDownload(blob, name){
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
@@ -500,10 +507,18 @@
   document.getElementById('saveImg').addEventListener('click', function(){
     if (running) return;
     poster();
-    cv.toBlob(function(b){ if (b) saveBlob(b, 'make-peace-with-this-year.png'); }, 'image/png');
+    var url = cv.toDataURL('image/jpeg', 0.92), bin = atob(url.split(',')[1]), arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    saveBlob(new Blob([arr], { type:'image/jpeg' }), 'make-peace-with-this-year.jpg');
   });
 
   var saveVid = document.getElementById('saveVid');
+  var readyBtn = document.getElementById('readyBtn'), ready = null;
+  readyBtn.addEventListener('click', function(){
+    if (!ready) return;
+    saveBlob(ready.blob, ready.name);
+    if (!dl) status.textContent = 'saved. on iphone, check photos, or files › downloads.';
+  });
   saveVid.addEventListener('click', function(){
     if (running) return;
     if (!window.MediaRecorder || !cv.captureStream){
@@ -518,11 +533,12 @@
     rec.ondataavailable = function(e){ if (e.data && e.data.size) chunks.push(e.data); };
     rec.onstop = function(){
       var type = rec.mimeType || mime || 'video/webm';
-      saveBlob(new Blob(chunks, { type:type }), 'make-peace-with-this-year.' + (type.indexOf('mp4') > -1 ? 'mp4' : 'webm'));
-      if (!dl) status.textContent = 'done. your film is saved.';
+      ready = { blob:new Blob(chunks, { type:type }), name:'make-peace-with-this-year.' + (type.indexOf('mp4') > -1 ? 'mp4' : 'webm') };
+      status.textContent = 'your film is ready. tap below to save it.';
+      readyBtn.hidden = false; readyBtn.focus();
       saveVid.disabled = false;
     };
-    saveVid.disabled = true;
+    saveVid.disabled = true; readyBtn.hidden = true; ready = null;
     status.textContent = 'recording… keep this page open until it finishes.';
     rec.start();
     play(false, function(){ setTimeout(function(){ rec.stop(); }, 300); });
